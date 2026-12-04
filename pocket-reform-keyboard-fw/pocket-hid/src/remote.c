@@ -95,12 +95,11 @@ void remote_on_uart_rx() {
 }
 
 int remote_try_command(const char* cmd, int print_response) {
-  int ok = 1;
-
 #if KBD_MODE == KBD_MODE_STANDALONE
   // there's no remote
   return 0;
 #endif
+  int ok = 1;
 
   memset(response, 0, RESPONSE_MAX);
   uart_rx_i = 0;

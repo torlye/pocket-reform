@@ -15,6 +15,10 @@
 
 #define TRACKBALL_FACTOR 2
 
+/* value of KBD_MODE compile time parameter: KBD_MODE_STANDALONE vs KBD_MODE_LAPTOP */
+#define KBD_MODE_LAPTOP 0
+#define KBD_MODE_STANDALONE 1
+
 void reset_keyboard_state(void);
 
 #endif

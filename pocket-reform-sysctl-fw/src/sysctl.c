@@ -18,8 +18,6 @@
 #include "hardware/xosc.h"
 #include "tusb.h"
 #include "reform_stdio_usb.h"
-//#include "altmode.h"
-//#include "kvstore.h"
 #include "cli.h"
 #include "spi_com.h"
 #include "uart_com.h"
@@ -112,7 +110,8 @@ void set_display_backlight_freq(int freq) {
 }
 
 // this functionality is only for the second type of display for Pocket Reform
-// that will ship in late 2024 (TOP070F01A)
+// that shipped starting in late 2024 (TOP070F01A)
+//
 // called from timer interrupt, no sleep allowed here!
 void set_display_backlight(int percent) {
   if (!display_v2_backlight_function) {
@@ -135,68 +134,7 @@ void set_display_backlight(int percent) {
   }
 }
 
-void charger_tick();
-
-// Assumes mps_reg_status and battery_info->charge_percentage were recently updated.
-//
-static void derive_emergency_charge_necessary(void) {
-  if (mps_reg_status.status.chg_stat == MPS_CHGSTAT_TRICKLE && battery_info.charge_percentage == 0) {
-    battery_info.emergency_charge_necessary = true;
-  } else {
-    battery_info.emergency_charge_necessary = false;
-  }
-}
-
-void charger_init() {
-  // TODO: check all MP2650 registers, esp. 4, 7, b
-  mps_fault_last = 0;
-
-  mps_read_buf(MPS_REGSTART_STATUS, sizeof(mps_reg_status.all_regs), mps_reg_status.all_regs);
-  derive_emergency_charge_necessary();
-
-  // reset all registers
-  mps_reg_config.config0.reg_rst = 1;
-  mps_write_byte(MPS_REG_CONFIG0, mps_reg_config.config0.reg_byte);
-  busy_wait_us(50);
-
-  // It should be possible to read this after writing to MPS_REG_CONFIG0 below, but apparently then we read the resetted registers (again?).
-  mps_read_buf(MPS_REGSTART_CONFIG, sizeof(mps_reg_config.all_regs), mps_reg_config.all_regs);
-
-  if (battery_info.emergency_charge_necessary) {
-    // continue emergency charging
-    mps_reg_config.config0.chg_en = 1;
-  } else {
-    // turn off charging until PD allows it
-    mps_reg_config.config0.chg_en = 0;
-  }
-  mps_reg_config.config0.susp_en = 0;
-  mps_reg_config.config0.ntc_gcomp_sel = 0;  // disable OTG pin
-  mps_write_byte(MPS_REG_CONFIG0, mps_reg_config.config0.reg_byte);
-
-  // 160sec watchdog
-  mps_reg_config.config1.wtd = 3;
-  mps_write_byte(MPS_REG_CONFIG1, mps_reg_config.config1.reg_byte);
-
-  mps_read_buf(MPS_REGSTART_LIMITS, sizeof(mps_reg_limits.all_regs), mps_reg_limits.all_regs);
-  mps_read_buf(MPS_REGSTART_STATUS, sizeof(mps_reg_status.all_regs), mps_reg_status.all_regs);
-
-  // 2A max charge current, assumes 4000mAh cells.
-  mps_reg_limits.charge_current = 1<<5 | 1<<3;
-  // set all current limits to 500mA (should always be safe)
-  int current_limit = 1<<3 | 1<<1;
-  mps_reg_limits.input_i_limit1 = current_limit;
-  mps_write_buf(MPS_REGSTART_LIMITS, sizeof(mps_reg_limits.all_regs), mps_reg_limits.all_regs);
-  mps_read_buf(MPS_REGSTART_LIMITS, sizeof(mps_reg_limits.all_regs), mps_reg_limits.all_regs);
-  mps_write_byte(0x0F, current_limit); // Input Limit 2
-
-  gpio_put(PIN_LED_R, mps_reg_config.config0.chg_en);
-
-  charger_tick();
-}
-
 void charger_tick() {
-  derive_emergency_charge_necessary();
-
   uint8_t old_config3 = mps_reg_config.config3.reg_byte;
   if (battery_info.som_is_powered) {
     mps_reg_config.config3.prochot_psys_cfg = 0b11;  // enable PSYS/ADC feature, even on battery
@@ -214,22 +152,50 @@ void charger_tick() {
   mps_write_byte(MPS_REG_CONFIG0, mps_reg_config.config0.reg_byte);
 }
 
-// current in 10mA units
-void charger_enable_charge(int current) {
-  int current_reg_value = current / 5;
-  printf("# [charger] setting limit %d \n", current_reg_value);
+void charger_init() {
+  // TODO: check all MP2650 registers, esp. 4, 7, b
+  mps_fault_last = 0;
 
-  mps_reg_limits.input_i_limit1 = current_reg_value;
+  mps_read_buf(MPS_REGSTART_STATUS, sizeof(mps_reg_status.all_regs), mps_reg_status.all_regs);
+
+  // reset all registers
+  mps_reg_config.config0.reg_rst = 1;
+  mps_write_byte(MPS_REG_CONFIG0, mps_reg_config.config0.reg_byte);
+  busy_wait_us(50);
+
+  // It should be possible to read this after writing to MPS_REG_CONFIG0, but apparently then we read the resetted registers (again?).
+  mps_read_buf(MPS_REGSTART_CONFIG, sizeof(mps_reg_config.all_regs), mps_reg_config.all_regs);
+
+  // 160sec watchdog
+  mps_reg_config.config1.wtd = 3;
+  mps_write_byte(MPS_REG_CONFIG1, mps_reg_config.config1.reg_byte);
+
+  mps_read_buf(MPS_REGSTART_LIMITS, sizeof(mps_reg_limits.all_regs), mps_reg_limits.all_regs);
+  mps_read_buf(MPS_REGSTART_STATUS, sizeof(mps_reg_status.all_regs), mps_reg_status.all_regs);
+
+  charger_enable_charge(500);
+
+  charger_tick();
+}
+
+// current in mA
+void charger_enable_charge(int current) {
+  int current_limit = current / 50; // 50mA steps
+  printf("# [charger] setting limit %d mA (%d)\n", 50 * current_limit, current_limit);
+
+  // input limit 1
+  mps_reg_limits.input_i_limit1 = current_limit;
+  // 2A max charge current, assumes 4000mAh cells.
+  mps_reg_limits.charge_current = 10;
   mps_write_buf(MPS_REGSTART_LIMITS, sizeof(mps_reg_limits.all_regs), mps_reg_limits.all_regs);
   mps_read_buf(MPS_REGSTART_LIMITS, sizeof(mps_reg_limits.all_regs), mps_reg_limits.all_regs);
-  mps_write_byte(0x0F, current_reg_value);
+  mps_write_byte(0x0f, current_limit); // Input Limit 2
 
   mps_reg_config.config0.chg_en = 1;
+  mps_reg_config.config0.ntc_gcomp_sel = 0;  // disable OTG pin
   mps_reg_config.config0.susp_en = 0;
   mps_write_byte(MPS_REG_CONFIG0, mps_reg_config.config0.reg_byte);
   mps_fault_last = 0;
-
-  gpio_put(PIN_LED_R, 1);
 }
 
 void charger_disable_charge() {
@@ -240,13 +206,11 @@ void charger_disable_charge() {
   mps_write_byte(MPS_REG_CONFIG0, mps_reg_config.config0.reg_byte);
 
   // set all current limits to 500mA (should always be safe)
-  int current_limit = 1<<3 | 1<<1;
+  int current_limit = 10;
   mps_reg_limits.input_i_limit1 = current_limit;
   mps_write_buf(MPS_REGSTART_LIMITS, sizeof(mps_reg_limits.all_regs), mps_reg_limits.all_regs);
   mps_read_buf(MPS_REGSTART_LIMITS, sizeof(mps_reg_limits.all_regs), mps_reg_limits.all_regs);
-  mps_write_byte(0x0F, current_limit); // Input Limit 2
-
-  gpio_put(PIN_LED_R, 0);
+  mps_write_byte(0x0f, current_limit); // Input Limit 2
 }
 
 void gauge_tick(battery_info_s *batinfo) {

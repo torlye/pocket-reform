@@ -1,6 +1,6 @@
 #!/bin/bash
 
-sudo picotool load build/pocket-hid.uf2
-sleep 1
-sudo picotool reboot
+picotool load build/pocket-hid.uf2
+sleep 0.5
+picotool reboot
 

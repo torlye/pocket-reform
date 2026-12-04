@@ -180,9 +180,11 @@ int input_menu_key(uint8_t keycode, uint8_t shift) {
     return 0;
   }
   else if (keycode == KEY_B) {
-    current_menu_page = MENU_PAGE_BATTERY_STATUS;
-    remote_get_voltages(0);
-    return 0;
+    if (remote_get_voltages(0)) {
+      current_menu_page = MENU_PAGE_BATTERY_STATUS;
+      return 0;
+    }
+    // else falls through to gfx_clear at the end of this function
   }
   else if (keycode == KEY_S) {
     remote_get_status();
@@ -197,14 +199,6 @@ int input_menu_key(uint8_t keycode, uint8_t shift) {
     gfx_poke_str(0,0,tmp);
     gfx_flush();
     return 0;
-  }
-  else if (keycode == KEY_F1) {
-    //kbd_brightness_dec();
-    return 1;
-  }
-  else if (keycode == KEY_F2) {
-    //kbd_brightness_inc();
-    return 1;
   }
   else if (keycode == KEY_UP) {
     current_menu_y--;
@@ -225,8 +219,7 @@ int input_menu_key(uint8_t keycode, uint8_t shift) {
     return execute_menu_row_function(current_menu_y);
   }
   else if (keycode == KEY_ESC) {
-    gfx_clear();
-    gfx_flush();
+    // falls through to gfx_clear
   }
   else if (keycode == KEY_X) {
     gfx_clear();

@@ -1,6 +1,8 @@
 # MNT Pocket Reform: Swapped Ctrl and Hyper keys
 This fork modifies `pocket-reform-keyboard-fw` to swap the position of the **Left Ctrl** and **Hyper** keys on the keyboard.
 
+![Pocket Reform keyboard](keyboard.jpg)
+
 My muscle memory requires me to have the Ctrl key at the bottom left corner of the keyboard!
 
 This fork also adds a few new key combinations:

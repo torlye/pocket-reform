@@ -69,8 +69,7 @@ int request_sent = 0;
 union pd_msg tx;
 static int tx_id_count = 0;
 union pd_msg rx_msg;
-// in 10mA units
-unsigned int requested_current = 0;
+unsigned int requested_current = 0; // in 1mA units
 static unsigned int max_voltage_requested = 20;
 static int source_pdo_accept_sent = 0;
 static int source_pdo_ready_sent = 0;
@@ -848,21 +847,21 @@ static bool pd_handle_msg_from_power_source(union pd_msg *msg, [[maybe_unused]] 
   else if (msgtype == PD_MSGTYPE_D_SOURCE_CAPABILITIES) {
     struct picked_pdo picked = pick_pdo(&rx_msg);
     // FIXME: what about headroom for passing power to other USB devices?
-    requested_current = picked.max_current;
-    if (requested_current > 300) {
-      requested_current = 300;
+    requested_current = picked.max_current * 10;
+    if (requested_current > 3000) {
+      requested_current = 3000;
     }
-    if (requested_current < 10) {
-      requested_current = 10;
+    if (requested_current < 100) {
+      requested_current = 100;
     }
 
-    printf("# [pd]   requesting PDO %u, %u V (max %u mA) at %u mA\n", picked.pdo_num, picked.voltage, picked.max_current * 10, requested_current * 10);
+    printf("# [pd]   requesting PDO %u, %u V (max %u mA) at %u mA\n", picked.pdo_num, picked.voltage, picked.max_current, requested_current);
 
     tx.hdr = PD_MSGTYPE_D_REQUEST | PD_NUMOBJ(1) | pd_datarole | (pd_powerrole << PD_HDR_POWERROLE_SHIFT) | PD_VERSION;
     tx.hdr |= (tx_id_count % 8) << PD_HDR_MESSAGEID_SHIFT;
 
-    tx.obj[0] = PD_RDO_FV_MAX_CURRENT_SET(requested_current)
-                | PD_RDO_FV_CURRENT_SET(requested_current)
+    tx.obj[0] = PD_RDO_FV_MAX_CURRENT_SET(requested_current / 10)
+                | PD_RDO_FV_CURRENT_SET(requested_current / 10)
                 | PD_RDO_USB_COMMS
                 | PD_RDO_NO_USB_SUSPEND
                 | PD_RDO_OBJPOS_SET(picked.pdo_num);

@@ -163,10 +163,8 @@ void charger_init() {
   mps_write_byte(MPS_REG_CONFIG0, mps_reg_config.config0.reg_byte);
   busy_wait_us(50);
 
-  // It should be possible to read this after writing to MPS_REG_CONFIG0 below, but apparently then we read the resetted registers (again?).
+  // It should be possible to read this after writing to MPS_REG_CONFIG0, but apparently then we read the resetted registers (again?).
   mps_read_buf(MPS_REGSTART_CONFIG, sizeof(mps_reg_config.all_regs), mps_reg_config.all_regs);
-
-  charger_enable_charge(50);
 
   // 160sec watchdog
   mps_reg_config.config1.wtd = 3;
@@ -175,37 +173,29 @@ void charger_init() {
   mps_read_buf(MPS_REGSTART_LIMITS, sizeof(mps_reg_limits.all_regs), mps_reg_limits.all_regs);
   mps_read_buf(MPS_REGSTART_STATUS, sizeof(mps_reg_status.all_regs), mps_reg_status.all_regs);
 
-  // 2A max charge current, assumes 4000mAh cells.
-  mps_reg_limits.charge_current = 1<<5 | 1<<3;
-  // set all current limits to 500mA (should always be safe)
-  int current_limit = 1<<3 | 1<<1;
-  mps_reg_limits.input_i_limit1 = current_limit;
-  mps_write_buf(MPS_REGSTART_LIMITS, sizeof(mps_reg_limits.all_regs), mps_reg_limits.all_regs);
-  mps_read_buf(MPS_REGSTART_LIMITS, sizeof(mps_reg_limits.all_regs), mps_reg_limits.all_regs);
-  mps_write_byte(0x0F, current_limit); // Input Limit 2
-
-  gpio_put(PIN_LED_R, mps_reg_config.config0.chg_en);
+  charger_enable_charge(500);
 
   charger_tick();
 }
 
-// current in 10mA units
+// current in mA
 void charger_enable_charge(int current) {
-  int current_reg_value = current / 5;
-  printf("# [charger] setting limit %d \n", current_reg_value);
+  int current_limit = current / 50; // 50mA steps
+  printf("# [charger] setting limit %d mA (%d)\n", 50 * current_limit, current_limit);
 
-  mps_reg_limits.input_i_limit1 = current_reg_value;
+  // input limit 1
+  mps_reg_limits.input_i_limit1 = current_limit;
+  // 2A max charge current, assumes 4000mAh cells.
+  mps_reg_limits.charge_current = 10;
   mps_write_buf(MPS_REGSTART_LIMITS, sizeof(mps_reg_limits.all_regs), mps_reg_limits.all_regs);
   mps_read_buf(MPS_REGSTART_LIMITS, sizeof(mps_reg_limits.all_regs), mps_reg_limits.all_regs);
-  mps_write_byte(0x0F, current_reg_value);
+  mps_write_byte(0x0f, current_limit); // Input Limit 2
 
   mps_reg_config.config0.chg_en = 1;
   mps_reg_config.config0.ntc_gcomp_sel = 0;  // disable OTG pin
   mps_reg_config.config0.susp_en = 0;
   mps_write_byte(MPS_REG_CONFIG0, mps_reg_config.config0.reg_byte);
   mps_fault_last = 0;
-
-  gpio_put(PIN_LED_R, 1);
 }
 
 void charger_disable_charge() {
@@ -216,13 +206,11 @@ void charger_disable_charge() {
   mps_write_byte(MPS_REG_CONFIG0, mps_reg_config.config0.reg_byte);
 
   // set all current limits to 500mA (should always be safe)
-  int current_limit = 1<<3 | 1<<1;
+  int current_limit = 10;
   mps_reg_limits.input_i_limit1 = current_limit;
   mps_write_buf(MPS_REGSTART_LIMITS, sizeof(mps_reg_limits.all_regs), mps_reg_limits.all_regs);
   mps_read_buf(MPS_REGSTART_LIMITS, sizeof(mps_reg_limits.all_regs), mps_reg_limits.all_regs);
-  mps_write_byte(0x0F, current_limit); // Input Limit 2
-
-  gpio_put(PIN_LED_R, 0);
+  mps_write_byte(0x0f, current_limit); // Input Limit 2
 }
 
 void gauge_tick(battery_info_s *batinfo) {
